@@ -134,6 +134,14 @@ function fullscreen(){
 	} else if (el.msRequestFullscreen) {
 		el.msRequestFullscreen();
 	}
+
+	if (el.exitFullscreen) {
+		el.exitFullscreen();
+	} else if (el.webkitExitFullscreen) { /* Safari */
+		el.webkitExitFullscreen();
+	} else if (el.msExitFullscreen) { /* IE11 */
+		el.msExitFullscreen();
+	}
 }
 el('fullscreen').addEventListener('click', fullscreen);
 function stopAll(){
