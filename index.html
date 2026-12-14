@@ -135,13 +135,13 @@ function fullscreen(){
 		el.msRequestFullscreen();
 	}
 
-	if (el.exitFullscreen) {
-		el.exitFullscreen();
-	} else if (el.webkitExitFullscreen) { /* Safari */
-		el.webkitExitFullscreen();
-	} else if (el.msExitFullscreen) { /* IE11 */
-		el.msExitFullscreen();
-	}
+	 if (document.exitFullscreen) {
+	    document.exitFullscreen();
+	  } else if (document.webkitExitFullscreen) { /* Safari */
+	    document.webkitExitFullscreen();
+	  } else if (document.msExitFullscreen) { /* IE11 */
+	    document.msExitFullscreen();
+	  }
 }
 el('fullscreen').addEventListener('click', fullscreen);
 function stopAll(){
