@@ -56,7 +56,7 @@ footer{color:#8190a8;text-align:center;font-size:.8rem;margin:24px 0}
 <section class="panel"><h2>Spieler hinzufügen</h2><form id="addForm" class="row"><input id="number" type="number" min="0" max="99" placeholder="Nr." aria-label="Rückennummer" required><input id="name" type="text" maxlength="32" placeholder="Spielername" required><button class="add">＋ Spieler hinzufügen</button></form></section>
 <section class="panel"><h2>Hinausstellungen</h2><div id="penalties" class="players"></div><form id="penaltyForm" class="row" style="margin-top:16px"><input id="penaltyName" type="text" placeholder="Name des Sounds" required maxlength="60"><button class="add">＋ Sound hinzufügen</button></form></section></div>
 <div id="musicPage" hidden><section class="panel"><h2>Halbzeit</h2><div id="halfTracks" class="players"></div><form id="halfForm" class="row" style="margin-top:16px"><input id="halfName" type="text" placeholder="Musiktitel" required maxlength="60"><button class="add">＋ Musik hinzufügen</button></form></section><section class="panel"><h2>Timeouts</h2><div id="timeoutTracks" class="players"></div><form id="timeoutForm" class="row" style="margin-top:16px"><input id="timeoutName" type="text" placeholder="Musiktitel" required maxlength="60"><button class="add">＋ Musik hinzufügen</button></form></section></div>
-<footer>Lokale Audiodateien bleiben in diesem Browser gespeichert. Spotify benötigt Internet und Premium. Nur private Nutzung.</footer></div>
+<section class="panel"><h2>Sicherung &amp; Gerätewechsel</h2><p class="help">Spieler, Startzeiten, Spotify-Zuweisungen und lokale Audiodateien sichern. Import ersetzt die aktuellen Einträge.</p><div class="row"><button id="backupExport" class="add" type="button">↓ Exportieren</button><button id="backupImport" class="fullscreen" type="button">↑ Importieren</button><input id="backupFile" type="file" accept=".json,application/json"></div><div id="backupStatus" class="status" aria-live="polite"></div></section><footer>Lokale Audiodateien bleiben in diesem Browser gespeichert. Spotify benötigt Internet und Premium. Nur private Nutzung.</footer></div>
 <dialog id="spDialog"><div class="row"><h2>Spotify-Suche</h2><button id="spClose" class="small">✕</button></div><form id="spSearch" class="row"><input id="spQuery" type="text" placeholder="Titel oder Interpret" required><button class="add">Suchen</button></form><div id="spResults"></div></dialog>
 <script>
 const DB_NAME='heimspiel-soundboard';
@@ -201,6 +201,31 @@ el('spSearch').onsubmit=async e=>{e.preventDefault();const p=target,root=el('spR
 function queueSpotify(fn){const job=serial.catch(()=>{}).then(fn);serial=job;return job;}
 async function playSpotify(p,run){if(!device||!sdk)throw Error('Bitte Spotify verbinden und auf Bereitschaft warten.');await sdk.activateElement();if(active!==run)return;const position_ms=Math.max(0,Number(p.startAt)||0)*1000;if(position_ms>=p.spotify.duration)throw Error('Startzeit liegt außerhalb des Liedes.');run.uri=p.spotify.uri;run.stop=()=>{if(spotifyRun===run)spotifyRun=null;queueSpotify(()=>sdk.pause()).catch(e=>spStatus(e.message));};spotifyRun=run;await queueSpotify(async()=>{if(active!==run)return;await api('me/player/play?device_id='+encodeURIComponent(device),'PUT',{uris:[run.uri],position_ms});});}
 initSpotify();
+function backupEntry(p,extra){
+ if(!p||typeof p.id!=='string'||!p.id||typeof p.name!=='string'||!p.name.trim()||!Number.isSafeInteger(p.startAt??0)||(p.startAt??0)<0)throw Error('Ungültiger Eintrag.');
+ const q={id:p.id,name:p.name,startAt:p.startAt??0};
+ if(extra){if(!['penalty','half','timeout'].includes(p.kind))throw Error('Ungültige Kategorie.');q.kind=p.kind;}else{if(!Number.isInteger(p.number)||p.number<0||p.number>99)throw Error('Ungültige Rückennummer.');q.number=p.number;}
+ if(p.spotify){const s=p.spotify;if(!/^spotify:track:[A-Za-z0-9]{22}$/.test(s.uri)||typeof s.name!=='string'||!Number.isFinite(s.duration)||s.duration<=0)throw Error('Ungültiger Spotify-Titel.');q.spotify={uri:s.uri,name:s.name,duration:s.duration};}return q;
+}
+function readAudio(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=()=>reject(r.error);r.readAsDataURL(file);});}
+let backupBusy=false;
+async function backupTask(fn){if(backupBusy)return;backupBusy=true;el('backupExport').disabled=el('backupImport').disabled=true;try{if(!db)throw Error('Lokaler Speicher noch nicht verfügbar.');await fn();}catch(e){el('backupStatus').textContent='Fehler: '+e.message;}finally{backupBusy=false;el('backupExport').disabled=el('backupImport').disabled=false;el('backupFile').value='';}}
+el('backupExport').onclick=()=>backupTask(async()=>{
+ const data={format:'handball-soundboard',version:1,players:players.map(p=>backupEntry(p,false)),extras:extras.map(p=>backupEntry(p,true)),audio:[]};
+ el('backupStatus').textContent='Sicherung wird erstellt …';
+ for(const p of [...data.players,...data.extras]){const f=await getSound(p.id);if(f)data.audio.push({id:p.id,name:f.name||'sound',type:f.type,data:await readAudio(f)});}
+ const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='soundboard-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);el('backupStatus').textContent='Sicherung erstellt: '+(data.players.length+data.extras.length)+' Einträge, '+data.audio.length+' lokale Audiodateien.';
+});
+el('backupImport').onclick=()=>el('backupFile').click();
+el('backupFile').onchange=()=>{const file=el('backupFile').files[0];if(!file)return;backupTask(async()=>{
+ const d=JSON.parse(await file.text());if(d.format!=='handball-soundboard'||d.version!==1||!Array.isArray(d.players)||!Array.isArray(d.extras)||!Array.isArray(d.audio))throw Error('Keine gültige Soundboard-Sicherung.');
+ const np=d.players.map(p=>backupEntry(p,false)),ne=d.extras.map(p=>backupEntry(p,true)),ids=new Set([...np,...ne].map(p=>p.id));if(ids.size!==np.length+ne.length)throw Error('Doppelte IDs.');
+ const seen=new Set(),files=d.audio.map(a=>{if(!a||!ids.has(a.id)||seen.has(a.id)||typeof a.data!=='string'||typeof a.name!=='string'||typeof a.type!=='string')throw Error('Ungültige Audiodatei.');seen.add(a.id);const raw=atob(a.data),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return [a.id,new File([bytes],a.name,{type:a.type})];});
+ if(!confirm('Sicherung mit '+ids.size+' Einträgen importieren? Der aktuelle Kader und alle Soundzuweisungen werden ersetzt.'))return;
+ stopAll();el('backupStatus').textContent='Sicherung wird importiert …';
+ await new Promise((resolve,reject)=>{const tx=db.transaction(STORE,'readwrite'),store=tx.objectStore(STORE);tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Import abgebrochen'));tx.onerror=()=>reject(tx.error);store.clear();for(const [id,f] of files)store.put(f,soundKey(id));});
+ players=np;extras=ne;saveAll();render();el('backupStatus').textContent='Import abgeschlossen: '+ids.size+' Einträge, '+files.length+' lokale Audiodateien.';
+ });};
 
 </script>
 <script src="https://sdk.scdn.co/spotify-player.js"></script>
